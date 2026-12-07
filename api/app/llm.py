@@ -1,42 +1,95 @@
-"""Gemini client (REST, structured JSON output) with a mock mode for tests."""
+"""AI client: Gemini first, then free open-source models on Groq as backups.
+
+Order (each step only runs if the one before is busy, out of quota or broken):
+  1. Gemini (GEMINI_MODEL, default gemini-3.6-flash)       - structured JSON output
+  2. Groq   (GROQ_MODELS, default openai/gpt-oss-120b,       - OpenAI-compatible API,
+             then llama-3.3-70b-versatile)                     JSON mode + schema in prompt
+A mock mode (MOCK_LLM=true) is used by the tests.
+"""
 from __future__ import annotations
 
 import json
 import os
+import time
 
 import httpx
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+# When a provider says its quota is used up (HTTP 429), skip it for a while instead of
+# making every visitor wait for the same refusal.
+_cooldown_until: dict[str, float] = {}
+QUOTA_COOLDOWN_S = int(os.getenv("QUOTA_COOLDOWN_S", "900"))
 
 
 class LLMError(Exception):
     pass
 
 
+def _log(msg: str) -> None:
+    print(f"[llm] {msg}", flush=True)
+
+
 async def generate_json(system: str, user: str, schema: dict, kind: str) -> dict:
     if os.getenv("MOCK_LLM", "false").lower() == "true":
         return _mock(kind)
-    key = os.getenv("GEMINI_API_KEY", "")
-    if not key:
-        raise LLMError("GEMINI_API_KEY is not set on the server")
-    primary = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
-    # Free-tier Gemini sometimes hangs or returns 503 when busy. If the main model
-    # doesn't answer in time, retry once on a lighter model instead of failing.
-    fallback = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite").strip()
-    timeout = float(os.getenv("GEMINI_TIMEOUT", "45"))
-    models = [primary] + ([fallback] if fallback and fallback != primary else [])
+
+    steps = []
+    gkey = os.getenv("GEMINI_API_KEY", "")
+    if gkey:
+        steps.append(("gemini", os.getenv("GEMINI_MODEL", "gemini-3.6-flash"), gkey))
+    qkey = os.getenv("GROQ_API_KEY", "")
+    if qkey:
+        for m in os.getenv("GROQ_MODELS", "openai/gpt-oss-120b,llama-3.3-70b-versatile").split(","):
+            if m.strip():
+                steps.append(("groq", m.strip(), qkey))
+    if not steps:
+        raise LLMError("No AI key is set on the server (GEMINI_API_KEY or GROQ_API_KEY)")
+
+    timeout = float(os.getenv("LLM_TIMEOUT", "45"))
     last: LLMError | None = None
-    for model in models:
+    for provider, model, key in steps:
+        name = f"{provider}:{model}"
+        if _cooldown_until.get(name, 0) > time.time():
+            continue
         try:
-            return await _call(model, key, system, user, schema, kind, timeout)
+            if provider == "gemini":
+                out = await _gemini(model, key, system, user, schema, kind, timeout)
+            else:
+                out = await _groq(model, key, system, user, schema, kind, timeout)
+            _check(out, schema)
+            return out
         except LLMError as e:
+            _log(f"{name} failed: {e}")
             last = e
-            if str(e) != "busy":
-                raise
-    raise last or LLMError("busy")
+    # Everything failed. "busy" gets the friendly try-again message.
+    raise LLMError("busy") if last is None or str(last) in ("busy", "quota") or "Unreadable" in str(last) else last
 
 
-async def _call(model: str, key: str, system: str, user: str, schema: dict, kind: str, timeout: float) -> dict:
+def _fail_status(name: str, r: httpx.Response) -> None:
+    if r.status_code == 429:
+        _log(f"{name}: HTTP 429 (quota/rate limit) {r.text[:200]!r}")
+        _cooldown_until[name] = time.time() + QUOTA_COOLDOWN_S
+        raise LLMError("quota")
+    if r.status_code in (500, 502, 503, 504):
+        _log(f"{name}: HTTP {r.status_code} {r.text[:200]!r}")
+        raise LLMError("busy")
+    if r.status_code >= 400:
+        raise LLMError(f"{name} error {r.status_code}: {r.text[:300]}")
+
+
+async def _post(name: str, url: str, body: dict, headers: dict, timeout: float) -> httpx.Response:
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0)) as client:
+            return await client.post(url, json=body, headers=headers)
+    except httpx.HTTPError as e:
+        _log(f"{name}: {type(e).__name__} after {timeout:.0f}s")
+        raise LLMError("busy")
+
+
+async def _gemini(model: str, key: str, system: str, user: str, schema: dict, kind: str, timeout: float) -> dict:
+    name = f"gemini:{model}"
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": [{"text": user}]}],
@@ -46,23 +99,12 @@ async def _call(model: str, key: str, system: str, user: str, schema: dict, kind
             "temperature": 0.9 if kind == "roast" else 0.3,
         },
     }
-    # Gemini 3.x "thinks" before answering (default: medium). Low is plenty for
-    # short feedback and cuts the wait a lot. Set GEMINI_THINKING="" to disable.
+    # Gemini 3.x "thinks" before answering (default: medium); low is plenty here.
     thinking = os.getenv("GEMINI_THINKING", "low").strip()
     if thinking:
         body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": thinking}
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0)) as client:
-            r = await client.post(GEMINI_URL.format(model=model), json=body, headers={"x-goog-api-key": key})
-    except httpx.HTTPError as e:
-        # Timeouts / dropped connections: Gemini is overloaded.
-        print(f"[gemini] {model}: {type(e).__name__} after {timeout:.0f}s", flush=True)
-        raise LLMError("busy")
-    if r.status_code in (429, 500, 503, 504):
-        print(f"[gemini] {model}: HTTP {r.status_code} {r.text[:300]}", flush=True)
-        raise LLMError("busy")
-    if r.status_code >= 400:
-        raise LLMError(f"Gemini error {r.status_code}: {r.text[:300]}")
+    r = await _post(name, GEMINI_URL.format(model=model), body, {"x-goog-api-key": key}, timeout)
+    _fail_status(name, r)
     data = r.json()
     try:
         cand = data["candidates"][0]
@@ -71,6 +113,43 @@ async def _call(model: str, key: str, system: str, user: str, schema: dict, kind
     except (KeyError, IndexError, json.JSONDecodeError) as e:
         reason = (data.get("promptFeedback") or {}).get("blockReason") or (data.get("candidates") or [{}])[0].get("finishReason")
         raise LLMError(f"Unreadable model response ({reason or e})")
+
+
+async def _groq(model: str, key: str, system: str, user: str, schema: dict, kind: str, timeout: float) -> dict:
+    name = f"groq:{model}"
+    # JSON mode only guarantees valid JSON, so spell out the exact shape in the prompt.
+    sys_prompt = (system + "\n\nReply with ONE JSON object only, no other text. It must match this JSON Schema "
+                  "exactly (all required keys, same key names, respect min/max items and number ranges):\n"
+                  + json.dumps(schema, ensure_ascii=False))
+    body = {
+        "model": model,
+        "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user}],
+        "response_format": {"type": "json_object"},
+        "temperature": 0.9 if kind == "roast" else 0.3,
+        "max_completion_tokens": 4096,
+    }
+    if "gpt-oss" in model:
+        body["reasoning_effort"] = "low"
+    r = await _post(name, GROQ_URL, body, {"Authorization": f"Bearer {key}"}, timeout)
+    _fail_status(name, r)
+    try:
+        return json.loads(r.json()["choices"][0]["message"]["content"])
+    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as e:
+        raise LLMError(f"Unreadable model response ({e})")
+
+
+def _check(out: dict, schema: dict) -> None:
+    """Light check that a backup model followed the schema; otherwise try the next one."""
+    if not isinstance(out, dict):
+        raise LLMError("Unreadable model response (not an object)")
+    missing = [k for k in schema.get("required", []) if k not in out]
+    if missing:
+        raise LLMError(f"Unreadable model response (missing {missing})")
+    for k, sub in (schema.get("properties") or {}).items():
+        if k in out and sub.get("type") == "array" and not isinstance(out[k], list):
+            raise LLMError(f"Unreadable model response ({k} is not a list)")
+        if k in out and sub.get("type") == "array" and sub.get("minItems") and len(out[k]) < sub["minItems"]:
+            raise LLMError(f"Unreadable model response ({k} too short)")
 
 
 def _mock(kind: str) -> dict:
