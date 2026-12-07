@@ -29,6 +29,11 @@ async def generate_json(system: str, user: str, schema: dict, kind: str) -> dict
             "temperature": 0.9 if kind == "roast" else 0.3,
         },
     }
+    # Gemini 3.x "thinks" before answering (default: medium). Low is plenty for
+    # short feedback and cuts the wait a lot. Set GEMINI_THINKING="" to disable.
+    thinking = os.getenv("GEMINI_THINKING", "low").strip()
+    if thinking:
+        body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": thinking}
     async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
         r = await client.post(GEMINI_URL.format(model=model), json=body, headers={"x-goog-api-key": key})
     if r.status_code == 429:
