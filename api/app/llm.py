@@ -19,7 +19,24 @@ async def generate_json(system: str, user: str, schema: dict, kind: str) -> dict
     key = os.getenv("GEMINI_API_KEY", "")
     if not key:
         raise LLMError("GEMINI_API_KEY is not set on the server")
-    model = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
+    primary = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
+    # Free-tier Gemini sometimes hangs or returns 503 when busy. If the main model
+    # doesn't answer in time, retry once on a lighter model instead of failing.
+    fallback = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite").strip()
+    timeout = float(os.getenv("GEMINI_TIMEOUT", "45"))
+    models = [primary] + ([fallback] if fallback and fallback != primary else [])
+    last: LLMError | None = None
+    for model in models:
+        try:
+            return await _call(model, key, system, user, schema, kind, timeout)
+        except LLMError as e:
+            last = e
+            if str(e) != "busy":
+                raise
+    raise last or LLMError("busy")
+
+
+async def _call(model: str, key: str, system: str, user: str, schema: dict, kind: str, timeout: float) -> dict:
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": [{"text": user}]}],
@@ -35,10 +52,10 @@ async def generate_json(system: str, user: str, schema: dict, kind: str) -> dict
     if thinking:
         body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": thinking}
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0)) as client:
             r = await client.post(GEMINI_URL.format(model=model), json=body, headers={"x-goog-api-key": key})
     except httpx.HTTPError:
-        # Timeouts / dropped connections: Gemini's free tier is overloaded. Ask the user to retry.
+        # Timeouts / dropped connections: Gemini is overloaded.
         raise LLMError("busy")
     if r.status_code in (429, 500, 503, 504):
         raise LLMError("busy")
