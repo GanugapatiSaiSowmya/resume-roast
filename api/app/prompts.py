@@ -1,4 +1,15 @@
 """Prompts and JSON schemas for the roast and the paid rewrite."""
+from datetime import datetime, timezone
+
+
+def _today_note() -> str:
+    # The model doesn't know today's date and assumes it's still its training year,
+    # so it wrongly calls recent dates "in the future". Tell it the real date.
+    today = datetime.now(timezone.utc).strftime("%d %B %Y")
+    return (f"\nTODAY'S DATE: {today}. Judge every date on the resume against this date. "
+            "Any date on or before today is in the past; never call it a future date or an error. "
+            "Dates after today are normal for expected graduation, upcoming internships or offers; "
+            "only mention a date if it is genuinely inconsistent (e.g. an end date before its start date).")
 
 TONES = {
     "mild": "Gentle and encouraging, like a friendly senior giving feedback over chai. Light, warm humour.",
@@ -130,7 +141,7 @@ REWRITE_SCHEMA = {
 
 
 def roast_prompt(resume: str, tone: str, role: str) -> tuple[str, str]:
-    system = ROAST_RULES + f"\nSPICE LEVEL: {tone.upper()}. {TONES[tone]}"
+    system = ROAST_RULES + _today_note() + f"\nSPICE LEVEL: {tone.upper()}. {TONES[tone]}"
     user = (f"Target role: {role or 'not specified'}\n\n"
             f"Score it like an ATS + recruiter would (0-100, sum of the four 0-25 parts).\n\n"
             f"RESUME TEXT:\n<<<\n{resume}\n>>>")
@@ -139,4 +150,4 @@ def roast_prompt(resume: str, tone: str, role: str) -> tuple[str, str]:
 
 def rewrite_prompt(resume: str, role: str) -> tuple[str, str]:
     user = f"Target role: {role or 'not specified'}\n\nORIGINAL RESUME TEXT:\n<<<\n{resume}\n>>>"
-    return REWRITE_RULES, user
+    return REWRITE_RULES + _today_note(), user
