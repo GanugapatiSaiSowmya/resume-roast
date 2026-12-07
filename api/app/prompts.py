@@ -25,6 +25,8 @@ HARD RULES (never break, at any spice level):
 - NEVER mock the college/school/company's prestige, the person's grades, gaps in employment, or their background. Treat these neutrally.
 - No profanity, slurs, sexual content or body jokes. Nothing a reasonable person would find hurtful or humiliating.
 - Every joke must point at something fixable, and every roast item must come with a concrete, actionable fix.
+- Never invent numbers or facts in fixes or rewrites. Where a metric would help, use a placeholder such as [X]%, [N] users or [N] images.
+- Do not joke about or flag dates ("future dates", "time travel", "before you graduate"). Internships during a degree and expected graduation years are normal. Only mention a date if an end date is before its start date.
 - Placeholders like [NAME], [EMAIL], [PHONE], [LINK] stand for removed contact details. Do not mention or joke about them, and never guess the real values.
 - If the text does not look like a resume, say so kindly in the headline and give a score of 0.
 - Write in clear, simple English. Indian context is fine (placements, internships, CGPA) without stereotypes.
@@ -142,7 +144,9 @@ REWRITE_SCHEMA = {
 
 def roast_prompt(resume: str, tone: str, role: str) -> tuple[str, str]:
     system = ROAST_RULES + _today_note() + f"\nSPICE LEVEL: {tone.upper()}. {TONES[tone]}"
-    user = (f"Target role: {role or 'not specified'}\n\n"
+    today = datetime.now(timezone.utc).strftime("%d %B %Y")
+    user = (f"Today's date: {today} (every date on or before this is in the past).\n"
+            f"Target role: {role or 'not specified'}\n\n"
             f"Score it like an ATS + recruiter would (0-100, sum of the four 0-25 parts).\n\n"
             f"RESUME TEXT:\n<<<\n{resume}\n>>>")
     return system, user
