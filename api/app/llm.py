@@ -54,10 +54,12 @@ async def _call(model: str, key: str, system: str, user: str, schema: dict, kind
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0)) as client:
             r = await client.post(GEMINI_URL.format(model=model), json=body, headers={"x-goog-api-key": key})
-    except httpx.HTTPError:
+    except httpx.HTTPError as e:
         # Timeouts / dropped connections: Gemini is overloaded.
+        print(f"[gemini] {model}: {type(e).__name__} after {timeout:.0f}s", flush=True)
         raise LLMError("busy")
     if r.status_code in (429, 500, 503, 504):
+        print(f"[gemini] {model}: HTTP {r.status_code} {r.text[:300]}", flush=True)
         raise LLMError("busy")
     if r.status_code >= 400:
         raise LLMError(f"Gemini error {r.status_code}: {r.text[:300]}")
