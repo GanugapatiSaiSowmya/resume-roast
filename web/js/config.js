@@ -5,7 +5,7 @@ export const CONFIG = {
   apiBase: "https://resume-roast-api.onrender.com",
   // Dodo payment link for the "Resume Rewrite" product, WITHOUT extra parameters, e.g.
   // "https://checkout.dodopayments.com/buy/pdt_XXXX?quantity=1"
-  payLink: "",
+  payLink: "https://checkout.dodopayments.com/buy/pdt_0NtZayIltEGIctkXyr8u2?quantity=1",
   price: "₹49",
   contactEmail: "saisowmya2411@gmail.com",
 };
