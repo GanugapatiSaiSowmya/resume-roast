@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en" data-theme="day">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Resume Roast · your resume, marked up kindly + a free ATS score</title>
+  <meta name="description" content="Upload your resume and get it marked up like a recruiter with a red pen and a sense of humour. Funny but kind roasts, real fixes, free ATS score." />
+  <meta property="og:title" content="Resume Roast" />
+  <meta property="og:description" content="Your resume, marked up kindly. Every joke comes with a fix." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23E3322B'/><path d='M8 17c4-8 12-8 16-2' stroke='white' stroke-width='3' fill='none' stroke-linecap='round'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Caveat:wght@600;700&family=IBM+Plex+Serif:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script>
+    // Apply saved/system theme before paint (no flash).
+    try { const t = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "day"); document.documentElement.dataset.theme = t; } catch {}
+  </script>
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span>resume roast</a>
+    <nav class="nav-links"><a href="#notes">Sample roast</a><a href="#pile">How it works</a><a href="#faq">FAQ</a></nav>
+    <div class="nav-actions">
+      <button id="themeBtn" class="icon-btn" type="button" aria-label="Switch to night mode">
+        <svg class="i-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>
+        <svg class="i-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+      </button>
+      <a class="pill dark" href="#start">Roast my resume →</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============ HERO (E: the ring) ============ -->
+    <section id="start" class="hero">
+      <h1 class="big hero-left">Written<br />already.</h1>
+      <p class="big hero-right" aria-hidden="true">Now make<br />it (land).</p>
+
+      <div class="ring-stage" aria-hidden="true"><div id="pageRing" class="ring"></div></div>
+
+      <p class="hero-copy">Resume Roast reads your resume like a recruiter on their 200th CV of the day. Then it tells you, kindly, what to fix.</p>
+      <p class="hero-small">Drop a PDF. Pick a spice level.<br />No account needed.</p>
+
+      <form id="roastForm" class="pillbar" novalidate>
+        <label id="drop" class="pb-drop" tabindex="0">
+          <input id="file" type="file" accept="application/pdf,.pdf" hidden />
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
+          <span id="dropText">Drop your resume PDF</span>
+        </label>
+        <input id="role" class="pb-role" type="text" maxlength="80" placeholder="Target role (optional)" aria-label="Target role (optional)" />
+        <div class="seg" role="radiogroup" aria-label="Spice level">
+          <label><input type="radio" name="tone" value="mild" /><span>Mild</span></label>
+          <label><input type="radio" name="tone" value="medium" checked /><span>Medium</span></label>
+          <label><input type="radio" name="tone" value="spicy" /><span>Spicy</span></label>
+        </div>
+        <button id="roastBtn" class="pill dark" type="submit" disabled>Roast it →</button>
+      </form>
+      <p id="formMsg" class="form-msg" aria-live="polite"></p>
+      <p class="fine hero-fine">Your name, email, phone and links are removed before the AI reads your resume. Nothing is stored. 18+. <a href="terms.html">Terms</a></p>
+    </section>
+
+    <!-- ============ LOADING ============ -->
+    <section id="loading" class="loading" hidden>
+      <div class="loading-page" aria-hidden="true"><svg viewBox="0 0 200 120"><path class="scribble" d="M20 60 C 50 10, 90 10, 100 50 S 160 110, 180 40"/></svg></div>
+      <p id="loadingText" class="loading-text">Uncapping the red pen…</p>
+    </section>
+
+    <!-- ============ RESULTS (F: red pen) ============ -->
+    <section id="results" class="results" hidden>
+      <div class="res-head">
+        <div class="score-mark">
+          <svg viewBox="0 0 160 160" aria-hidden="true"><path id="scoreCircle" class="pen-draw" d="M80 10 C 132 8, 154 56, 146 92 C 136 142, 42 156, 18 104 C -2 60, 30 12, 92 16"/></svg>
+          <span class="score-num"><span id="score">0</span><small>/100 ATS</small></span>
+        </div>
+        <div class="res-title">
+          <p id="toneTag" class="kicker">Medium roast</p>
+          <h2 id="headline" class="headline"></h2>
+          <div id="breakdown" class="breakdown"></div>
+        </div>
+      </div>
+
+      <h3 class="sec-label">The notes</h3>
+      <ol id="roasts" class="notes-list"></ol>
+
+      <div class="two">
+        <div class="paper">
+          <p class="kicker">What's actually good</p>
+          <ul id="strengths" class="plain"></ul>
+        </div>
+        <div class="paper">
+          <p class="kicker">One bullet, fixed</p>
+          <p id="before" class="struck"></p>
+          <p id="after" class="hl-line"></p>
+        </div>
+      </div>
+      <p class="verdict"><span class="hand">verdict →</span> <span id="verdict"></span></p>
+
+      <div class="row-btns">
+        <button id="shareBtn" class="pill dark" type="button">Share my roast</button>
+        <button id="againBtn" class="pill ghost" type="button">Roast another</button>
+      </div>
+
+      <div id="unlock" class="unlock paper">
+        <div>
+          <h3 class="mid">Then make it (clean). <span id="price" class="price-tag">₹49</span></h3>
+          <ul class="plain checks">
+            <li>Every bullet rewritten: action verbs, impact, ATS keywords</li>
+            <li>Tailored to your target role, using only your real skills</li>
+            <li>A clean <strong>one-page PDF</strong> with your contact details back in</li>
+          </ul>
+          <p class="fine">We never invent achievements. Where a number would help, you'll see a placeholder like [X]% to fill in.</p>
+        </div>
+        <button id="unlockBtn" class="pill red big" type="button">Get my rewrite</button>
+        <p id="unlockMsg" class="form-msg" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- ============ REWRITE ============ -->
+    <section id="rewrite" class="rewrite" hidden>
+      <p class="kicker">Your rewrite is ready</p>
+      <h2 class="mid">Out of the pile, into the (shortlist).</h2>
+      <p id="pdfNote" class="fine"></p>
+      <div class="row-btns left">
+        <button id="pdfBtn" class="pill red big" type="button">Download one-page PDF</button>
+        <button id="copyBtn" class="pill ghost" type="button">Copy as text</button>
+      </div>
+      <ul id="notes" class="plain hand-tips"></ul>
+      <div id="resumeView" class="resume-view paper-sheet"></div>
+    </section>
+
+    <!-- ============ SAMPLE (F: the red pen page) ============ -->
+    <section id="notes" class="sample">
+      <div class="sample-copy">
+        <h2 class="big2">Your resume has (notes).</h2>
+        <p class="lead">Every roast is a recruiter's red pen with a sense of humour. Four to six jokes, each pointing at something fixable, plus an ATS score.</p>
+        <p class="fine">Mild, medium or spicy: it only ever jokes about the document. Never your name, looks, background, college or grades.</p>
+      </div>
+      <div class="desk" aria-label="Example of a marked-up resume">
+        <div class="sheet">
+          <div class="sh-name">Priya S.</div>
+          <div class="sh-rule"></div>
+          <div class="sh-sec">EXPERIENCE</div>
+          <div class="sh-b">Backend Intern, Acme Corp</div>
+          <div class="sh-l circled">• Worked on various projects<svg viewBox="0 0 240 54" aria-hidden="true"><path class="pen-draw" d="M14 30 C 18 6, 210 2, 226 22 C 238 40, 120 52, 30 46 C 6 42, 4 24, 22 16"/></svg></div>
+          <div class="sh-l">• Responsible for testing</div>
+          <div class="sh-l">• Helped team with deployment</div>
+          <div class="sh-sec">SKILLS</div>
+          <div class="sh-l small underlined">Python, Java, C, C++, JavaScript, React, Node, MongoDB, MySQL, Docker, AWS, Git, Linux, Figma, Excel, Canva…<svg viewBox="0 0 440 40" preserveAspectRatio="none" aria-hidden="true"><path class="pen-draw" d="M4 8 C 120 14, 300 4, 436 10 M10 28 C 150 32, 320 24, 420 30"/></svg></div>
+          <div class="sh-l small"><s>Team player, hard worker, quick learner</s></div>
+          <div class="sh-lines"></div>
+        </div>
+        <div class="grade"><svg viewBox="0 0 116 116" aria-hidden="true"><path class="pen-draw" d="M58 8 C 96 6, 112 40, 106 66 C 98 102, 30 112, 12 76 C -2 44, 22 10, 66 12"/></svg><b>58</b><span>/100 ATS</span></div>
+        <p class="margin-note n1">"various" is doing a LOT of heavy lifting. name it!</p>
+        <p class="margin-note n2">23 skills?! even the recruiter's laptop is tired</p>
+        <p class="margin-note n3">the holy trinity. prove it, don't list it</p>
+        <p class="sticky">spicy, but only about the paper</p>
+      </div>
+    </section>
+
+    <!-- ============ PILE (G) ============ -->
+    <section id="pile" class="pile">
+      <h2 class="big2 pile-left">200 resumes.<br />One recruiter.</h2>
+      <div class="fan-stage" aria-hidden="true">
+        <div id="fan" class="fan"></div>
+        <div class="pulled">
+          <span class="pl-name"></span><span class="pl-rule"></span><span class="pl-hl"></span><span class="pl-lines"></span>
+          <svg viewBox="0 0 250 330"><path class="pen-draw" d="M40 20 C 140 -6, 248 30, 236 160 C 226 290, 120 336, 40 300 C -8 276, 2 120, 16 60 C 22 34, 60 14, 100 12"/></svg>
+          <span class="yours">yours?</span>
+        </div>
+      </div>
+      <p class="big2 pile-right">Be (the one).</p>
+
+      <div class="steps">
+        <div class="step"><span class="step-n">(1)</span><h3>Drop it</h3><p>Upload a PDF and pick mild, medium or spicy. Contact details are removed before the AI reads it.</p></div>
+        <div class="step"><span class="step-n">(2)</span><h3>Get roasted</h3><p>Four to six jokes about the document, each with a fix, plus an ATS score you can share.</p></div>
+        <div class="step"><span class="step-n">(3)</span><h3>Glow up · <span class="js-price">₹49</span></h3><p>Every bullet rewritten for your target role on one clean page. Or fix it yourself for free.</p></div>
+      </div>
+      <div class="closer">
+        <p class="big2">Out of the pile,<br />into the (shortlist).</p>
+        <a class="pill red big" href="#start">Roast my resume →</a>
+      </div>
+    </section>
+
+    <!-- ============ FAQ ============ -->
+    <section id="faq" class="faq">
+      <h2 class="mid">Questions (asked).</h2>
+      <details><summary>Will it be mean?</summary><p>No. Even “Spicy” only jokes about the document: vague bullets, buzzwords, formatting. It never comments on your name, looks, background, college or grades.</p></details>
+      <details><summary>What happens to my resume?</summary><p>We extract the text, remove your name, email, phone and links, and send the rest to Google's Gemini AI to write the roast. We don't save your resume. See the <a href="privacy.html">Privacy Policy</a>.</p></details>
+      <details><summary>Is the ATS score official?</summary><p>No ATS publishes a universal score. Ours estimates formatting, impact, keywords and clarity. It's useful for spotting problems, not a guarantee.</p></details>
+      <details><summary>Can I get a refund?</summary><p>If the rewrite fails or the PDF doesn't work, yes. See the <a href="refund.html">Refund Policy</a>.</p></details>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>© <span id="year"></span> Resume Roast · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="refund.html">Refunds</a> · <a id="mail" href="#">Contact</a></p>
+    <p class="fine">Roasts are AI-generated for fun and feedback. Double-check every rewrite before you send it.</p>
+  </footer>
+  <canvas id="card" width="1080" height="1350" hidden></canvas>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

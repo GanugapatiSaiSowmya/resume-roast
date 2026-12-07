@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Privacy Policy · Resume Roast</title><link rel="stylesheet" href="styles.css" /><link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&display=swap" rel="stylesheet" />
+<script>try{const t=localStorage.getItem("theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"night":"day");document.documentElement.dataset.theme=t}catch{}</script>
+</head>
+<body><header class="top"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span>resume roast</a></header>
+<main class="doc"><h1 style="font-size:2.4rem">Privacy Policy</h1><p class="fine">Last updated: December 2026</p>
+
+<h2>What happens to your resume</h2>
+<ol>
+<li>Your PDF is sent to our server, where we extract its text. The PDF file itself is not saved.</li>
+<li>Before any AI sees it, we remove your <strong>name, email addresses, phone numbers and links</strong> and replace them with placeholders.</li>
+<li>The remaining text is sent to <strong>Google's Gemini API</strong> to generate your roast (and, if you unlock it, your rewrite). Google processes it under its own terms; on Gemini's free tier Google may use submitted content to improve its products. That is why we remove contact details first. Please don't upload documents containing ID numbers, bank details or other sensitive information.</li>
+<li>We don't store your resume on our servers. To let you unlock the rewrite later, your browser keeps an <strong>encrypted</strong> copy of the redacted text that only our server can read. It expires after 48 hours.</li>
+<li>Your contact details are put back only into the PDF that is sent to <em>you</em>. They never appear in the shareable roast.</li>
+</ol>
+<h2>Payments</h2>
+<p>Payments are handled by Dodo Payments. We receive a payment ID, status and amount, not your card or bank details.</p>
+<h2>Other data</h2>
+<p>To prevent abuse we count requests per IP address per day. Those counts are kept in memory and are cleared regularly. We don't use cookies for tracking, and we don't sell personal data.</p>
+<p>Contact: <a id="mail" href="#">email us</a></p>
+</main>
+<script type="module">import { CONFIG } from "./js/config.js"; const a = document.getElementById("mail"); a.href = "mailto:" + CONFIG.contactEmail; a.textContent = CONFIG.contactEmail;</script>
+</body></html>

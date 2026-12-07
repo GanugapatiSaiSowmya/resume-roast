@@ -1,0 +1,25 @@
+# Render Blueprint for the Resume Roast API (free plan).
+# Render → New → Blueprint → paste this repo's public URL.
+services:
+  - type: web
+    name: resume-roast-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./api/Dockerfile
+    dockerContext: ./api
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY        # from aistudio.google.com → Get API key (you paste it in Render)
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.6-flash
+      - key: TOKEN_SECRET          # Render generates a random secret for you
+        generateValue: true
+      - key: ALLOWED_ORIGINS
+        value: https://ganugapatisaisowmya.github.io
+      - key: ROASTS_PER_DAY
+        value: "8"
+      - key: DODO_API_KEY          # leave empty = rewrite is free ("launch offer")
+        sync: false
+      - key: DODO_PRODUCT_ID       # the ₹49 "Resume Rewrite" product ID (pdt_...)
+        sync: false
