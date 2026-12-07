@@ -34,9 +34,13 @@ async def generate_json(system: str, user: str, schema: dict, kind: str) -> dict
     thinking = os.getenv("GEMINI_THINKING", "low").strip()
     if thinking:
         body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": thinking}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
-        r = await client.post(GEMINI_URL.format(model=model), json=body, headers={"x-goog-api-key": key})
-    if r.status_code == 429:
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
+            r = await client.post(GEMINI_URL.format(model=model), json=body, headers={"x-goog-api-key": key})
+    except httpx.HTTPError:
+        # Timeouts / dropped connections: Gemini's free tier is overloaded. Ask the user to retry.
+        raise LLMError("busy")
+    if r.status_code in (429, 500, 503, 504):
         raise LLMError("busy")
     if r.status_code >= 400:
         raise LLMError(f"Gemini error {r.status_code}: {r.text[:300]}")
