@@ -1,9 +1,13 @@
 """AI client: Gemini first, then free open-source models on Groq as backups.
 
-Order (each step only runs if the one before is busy, out of quota or broken):
-  1. Gemini (GEMINI_MODEL, default gemini-3.6-flash)       - structured JSON output
-  2. Groq   (GROQ_MODELS, default openai/gpt-oss-120b,       - OpenAI-compatible API,
-             then llama-3.3-70b-versatile)                     JSON mode + schema in prompt
+Order (each step only runs if the one before is busy, out of quota or broken;
+a step is skipped when its key isn't set):
+  1. Gemini             GEMINI_API_KEY      gemini-3.6-flash (structured JSON output)
+  2. Groq               GROQ_API_KEY        openai/gpt-oss-120b, then llama-3.3-70b-versatile
+  3. GitHub Models      GITHUB_MODELS_TOKEN openai/gpt-4.1-mini
+  4. Cloudflare AI      CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID  @cf/openai/gpt-oss-120b
+  5. Mistral            MISTRAL_API_KEY     mistral-small-latest (free tier may train on data: last)
+Steps 2-5 use OpenAI-compatible chat APIs: JSON mode where supported + schema in the prompt.
 A mock mode (MOCK_LLM=true) is used by the tests.
 """
 from __future__ import annotations
@@ -15,7 +19,6 @@ import time
 import httpx
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 # When a provider says its quota is used up (HTTP 429), skip it for a while instead of
 # making every visitor wait for the same refusal.
@@ -35,29 +38,21 @@ async def generate_json(system: str, user: str, schema: dict, kind: str) -> dict
     if os.getenv("MOCK_LLM", "false").lower() == "true":
         return _mock(kind)
 
-    steps = []
-    gkey = os.getenv("GEMINI_API_KEY", "")
-    if gkey:
-        steps.append(("gemini", os.getenv("GEMINI_MODEL", "gemini-3.6-flash"), gkey))
-    qkey = os.getenv("GROQ_API_KEY", "")
-    if qkey:
-        for m in os.getenv("GROQ_MODELS", "openai/gpt-oss-120b,llama-3.3-70b-versatile").split(","):
-            if m.strip():
-                steps.append(("groq", m.strip(), qkey))
+    steps = _steps()
     if not steps:
-        raise LLMError("No AI key is set on the server (GEMINI_API_KEY or GROQ_API_KEY)")
+        raise LLMError("No AI key is set on the server (GEMINI_API_KEY, GROQ_API_KEY, ...)")
 
     timeout = float(os.getenv("LLM_TIMEOUT", "45"))
     last: LLMError | None = None
-    for provider, model, key in steps:
-        name = f"{provider}:{model}"
+    for step in steps:
+        name = f"{step['provider']}:{step['model']}"
         if _cooldown_until.get(name, 0) > time.time():
             continue
         try:
-            if provider == "gemini":
-                out = await _gemini(model, key, system, user, schema, kind, timeout)
+            if step["provider"] == "gemini":
+                out = await _gemini(step["model"], step["key"], system, user, schema, kind, timeout)
             else:
-                out = await _groq(model, key, system, user, schema, kind, timeout)
+                out = await _compat(step, system, user, schema, kind, timeout)
             _check(out, schema)
             return out
         except LLMError as e:
@@ -115,8 +110,49 @@ async def _gemini(model: str, key: str, system: str, user: str, schema: dict, ki
         raise LLMError(f"Unreadable model response ({reason or e})")
 
 
-async def _groq(model: str, key: str, system: str, user: str, schema: dict, kind: str, timeout: float) -> dict:
-    name = f"groq:{model}"
+def _steps() -> list[dict]:
+    env = os.getenv
+    steps: list[dict] = []
+    if env("GEMINI_API_KEY"):
+        steps.append({"provider": "gemini", "model": env("GEMINI_MODEL", "gemini-3.6-flash"), "key": env("GEMINI_API_KEY")})
+    if env("GROQ_API_KEY"):
+        for m in env("GROQ_MODELS", "openai/gpt-oss-120b,llama-3.3-70b-versatile").split(","):
+            if m.strip():
+                steps.append({"provider": "groq", "model": m.strip(), "url": "https://api.groq.com/openai/v1/chat/completions",
+                              "key": env("GROQ_API_KEY"), "json_mode": True, "max_key": "max_completion_tokens"})
+    if env("GITHUB_MODELS_TOKEN"):
+        for m in env("GITHUB_MODELS", "openai/gpt-4.1-mini").split(","):
+            if m.strip():
+                steps.append({"provider": "github", "model": m.strip(), "url": "https://models.github.ai/inference/chat/completions",
+                              "key": env("GITHUB_MODELS_TOKEN"), "json_mode": True, "max_key": "max_tokens", "max": 4000})
+    if env("CLOUDFLARE_API_TOKEN") and env("CLOUDFLARE_ACCOUNT_ID"):
+        acct = env("CLOUDFLARE_ACCOUNT_ID").strip()
+        steps.append({"provider": "cloudflare", "model": env("CLOUDFLARE_MODEL", "@cf/openai/gpt-oss-120b"),
+                      "url": f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/v1/chat/completions",
+                      "key": env("CLOUDFLARE_API_TOKEN"), "json_mode": False, "max_key": "max_tokens"})
+    if env("MISTRAL_API_KEY"):
+        steps.append({"provider": "mistral", "model": env("MISTRAL_MODEL", "mistral-small-latest"),
+                      "url": "https://api.mistral.ai/v1/chat/completions",
+                      "key": env("MISTRAL_API_KEY"), "json_mode": True, "max_key": "max_tokens"})
+    return steps
+
+
+def _parse_json_text(text: str) -> dict:
+    """Parse a JSON object from model text, tolerating ```json fences or extra words around it."""
+    text = (text or "").strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        a, b = text.find("{"), text.rfind("}")
+        if a != -1 and b > a:
+            return json.loads(text[a:b + 1])
+        raise
+
+
+async def _compat(step: dict, system: str, user: str, schema: dict, kind: str, timeout: float) -> dict:
+    """Any OpenAI-compatible chat API (Groq, GitHub Models, Cloudflare, Mistral)."""
+    model = step["model"]
+    name = f"{step['provider']}:{model}"
     # JSON mode only guarantees valid JSON, so spell out the exact shape in the prompt.
     sys_prompt = (system + "\n\nReply with ONE JSON object only, no other text. It must match this JSON Schema "
                   "exactly (all required keys, same key names, respect min/max items and number ranges):\n"
@@ -124,17 +160,18 @@ async def _groq(model: str, key: str, system: str, user: str, schema: dict, kind
     body = {
         "model": model,
         "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user}],
-        "response_format": {"type": "json_object"},
         "temperature": 0.9 if kind == "roast" else 0.3,
-        "max_completion_tokens": 4096,
+        step.get("max_key", "max_tokens"): step.get("max", 4096),
     }
-    if "gpt-oss" in model:
+    if step.get("json_mode"):
+        body["response_format"] = {"type": "json_object"}
+    if step["provider"] == "groq" and "gpt-oss" in model:
         body["reasoning_effort"] = "low"
-    r = await _post(name, GROQ_URL, body, {"Authorization": f"Bearer {key}"}, timeout)
+    r = await _post(name, step["url"], body, {"Authorization": f"Bearer {step['key']}"}, timeout)
     _fail_status(name, r)
     try:
-        return json.loads(r.json()["choices"][0]["message"]["content"])
-    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as e:
+        return _parse_json_text(r.json()["choices"][0]["message"]["content"])
+    except (KeyError, IndexError, TypeError, ValueError) as e:
         raise LLMError(f"Unreadable model response ({e})")
 
 
