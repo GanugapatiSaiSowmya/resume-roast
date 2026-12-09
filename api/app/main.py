@@ -72,6 +72,19 @@ def health():
     return {"ok": True, "paywall": paywall_enabled()}
 
 
+_last_selftest = 0.0
+
+
+@app.get("/api/selftest")
+async def selftest():
+    """Check that each AI provider key works. Limited to once a minute so it can't burn quota."""
+    global _last_selftest
+    if time.time() - _last_selftest < 60:
+        raise HTTPException(429, "Self-test runs at most once a minute.")
+    _last_selftest = time.time()
+    return await llm.selftest()
+
+
 @app.post("/api/roast")
 async def roast(request: Request,
                 resume: UploadFile = File(...),
