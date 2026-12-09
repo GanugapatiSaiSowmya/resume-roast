@@ -231,3 +231,26 @@ def _mock(kind: str) -> dict:
         "achievements": ["Finalist, [Hackathon name] 2025"],
         "notes": ["Fill in the [N] and [X] placeholders with real numbers before sending."],
     }
+
+
+PING_SCHEMA = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+
+
+async def selftest() -> dict:
+    """Ask every configured provider a tiny question (no user data) and report which ones answer.
+    Never returns keys; only provider/model names and a short status."""
+    results = {}
+    for step in _steps():
+        name = f"{step['provider']}:{step['model']}"
+        t0 = time.time()
+        try:
+            if step["provider"] == "gemini":
+                out = await _gemini(step["model"], step["key"], "You are a health check.", 'Reply with {"ok": true}.', PING_SCHEMA, "ping", 30)
+            else:
+                out = await _compat(step, "You are a health check.", 'Reply with {"ok": true}.', PING_SCHEMA, "ping", 30)
+            results[name] = "ok" if isinstance(out, dict) and "ok" in out else "answered, but not valid JSON"
+        except LLMError as e:
+            msg = str(e)
+            results[name] = msg if msg in ("busy", "quota") else msg[:160]
+        results[name] += f" ({time.time() - t0:.1f}s)"
+    return results
