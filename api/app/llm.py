@@ -3,7 +3,7 @@
 Order (each step only runs if the one before is busy, out of quota or broken;
 a step is skipped when its key isn't set):
   1. Gemini             GEMINI_API_KEY      gemini-3.6-flash (structured JSON output)
-  2. Groq               GROQ_API_KEY        openai/gpt-oss-120b, then llama-3.3-70b-versatile
+  2. Groq               GROQ_API_KEY        openai/gpt-oss-120b, then openai/gpt-oss-20b
   3. GitHub Models      GITHUB_MODELS_TOKEN openai/gpt-4.1-mini
   4. Cloudflare AI      CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID  @cf/openai/gpt-oss-120b
   5. Mistral            MISTRAL_API_KEY     mistral-small-latest (free tier may train on data: last)
@@ -27,7 +27,9 @@ QUOTA_COOLDOWN_S = int(os.getenv("QUOTA_COOLDOWN_S", "900"))
 
 
 class LLMError(Exception):
-    pass
+    def __init__(self, msg: str, detail: str = ""):
+        super().__init__(msg)
+        self.detail = detail  # extra info for logs / the self-test, never shown to visitors
 
 
 def _log(msg: str) -> None:
@@ -79,8 +81,8 @@ async def _post(name: str, url: str, body: dict, headers: dict, timeout: float) 
         async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0)) as client:
             return await client.post(url, json=body, headers=headers)
     except httpx.HTTPError as e:
-        _log(f"{name}: {type(e).__name__} after {timeout:.0f}s")
-        raise LLMError("busy")
+        _log(f"{name}: {type(e).__name__}: {str(e)[:200]}")
+        raise LLMError("busy", f"{type(e).__name__}: {str(e)[:120]}")
 
 
 async def _gemini(model: str, key: str, system: str, user: str, schema: dict, kind: str, timeout: float) -> dict:
@@ -111,12 +113,15 @@ async def _gemini(model: str, key: str, system: str, user: str, schema: dict, ki
 
 
 def _steps() -> list[dict]:
-    env = os.getenv
+    def env(k, default=None):
+        # Strip spaces/newlines that sneak in when keys are pasted into a dashboard.
+        v = os.getenv(k, default)
+        return v.strip() if isinstance(v, str) else v
     steps: list[dict] = []
     if env("GEMINI_API_KEY"):
         steps.append({"provider": "gemini", "model": env("GEMINI_MODEL", "gemini-3.6-flash"), "key": env("GEMINI_API_KEY")})
     if env("GROQ_API_KEY"):
-        for m in env("GROQ_MODELS", "openai/gpt-oss-120b,llama-3.3-70b-versatile").split(","):
+        for m in env("GROQ_MODELS", "openai/gpt-oss-120b,openai/gpt-oss-20b").split(","):
             if m.strip():
                 steps.append({"provider": "groq", "model": m.strip(), "url": "https://api.groq.com/openai/v1/chat/completions",
                               "key": env("GROQ_API_KEY"), "json_mode": True, "max_key": "max_completion_tokens"})
@@ -172,7 +177,7 @@ async def _compat(step: dict, system: str, user: str, schema: dict, kind: str, t
     try:
         return _parse_json_text(r.json()["choices"][0]["message"]["content"])
     except (KeyError, IndexError, TypeError, ValueError) as e:
-        raise LLMError(f"Unreadable model response ({e})")
+        raise LLMError(f"Unreadable model response ({e})", f"HTTP {r.status_code}: {r.text[:150]!r}")
 
 
 def _check(out: dict, schema: dict) -> None:
@@ -251,6 +256,6 @@ async def selftest() -> dict:
             results[name] = "ok" if isinstance(out, dict) and "ok" in out else "answered, but not valid JSON"
         except LLMError as e:
             msg = str(e)
-            results[name] = msg if msg in ("busy", "quota") else msg[:160]
+            results[name] = (msg if msg in ("busy", "quota") else msg[:160]) + (f" | {e.detail}" if e.detail else "")
         results[name] += f" ({time.time() - t0:.1f}s)"
     return results
