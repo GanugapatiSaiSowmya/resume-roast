@@ -13,13 +13,13 @@ services:
         sync: false
       - key: GROQ_API_KEY          # free backup AI, from console.groq.com → API Keys (you paste it in Render)
         sync: false
-      - key: GITHUB_MODELS_TOKEN   # backup AI: GitHub fine-grained token with Models: read
-        sync: false
       - key: CLOUDFLARE_API_TOKEN  # backup AI: Cloudflare token with Workers AI: Read
         sync: false
       - key: CLOUDFLARE_ACCOUNT_ID
         sync: false
-      - key: MISTRAL_API_KEY       # backup AI: console.mistral.ai (free Experiment plan)
+      - key: NVIDIA_API_KEY        # optional backup AI: build.nvidia.com → API key
+        sync: false
+      - key: OPENROUTER_API_KEY    # optional backup AI: openrouter.ai → Keys (free models only)
         sync: false
       - key: GEMINI_MODEL
         value: gemini-3.6-flash
