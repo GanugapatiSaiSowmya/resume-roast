@@ -71,6 +71,19 @@ main { max-width: 1280px; margin: 0 auto; }
 .pb-drop:hover, .pb-drop:focus-visible, .pb-drop.over { border-color: var(--pen); color: var(--pen); outline: none; }
 .pb-drop.has-file { border-style: solid; border-color: var(--ok); color: var(--ok); }
 #dropText { overflow: hidden; text-overflow: ellipsis; }
+.pb-paste { font: inherit; font-size: .92rem; font-weight: 500; display: flex; align-items: center; gap: 7px; padding: 12px 15px; border-radius: 999px; border: 1px solid var(--edge); background: transparent; color: var(--ink); cursor: pointer; white-space: nowrap; }
+.pb-paste:hover, .pb-paste:focus-visible { border-color: var(--pen); color: var(--pen); outline: none; }
+.pb-paste.has-text { border-color: var(--ok); color: var(--ok); }
+.paste-dlg { width: min(680px, calc(100vw - 32px)); border: 0; border-radius: 14px; padding: 0; background: var(--bg); color: var(--ink); box-shadow: 0 30px 80px rgba(0,0,0,.35); }
+.paste-dlg::backdrop { background: rgba(0,0,0,.45); backdrop-filter: blur(3px); }
+.paste-form { padding: 24px; display: grid; gap: 10px; }
+.paste-form h3 { margin: 0; }
+.paste-form .row-btns { margin: 4px 0 0; }
+#pasteText { font: .95rem/1.45 var(--sans); width: 100%; box-sizing: border-box; padding: 14px; border-radius: 10px; border: 1px solid var(--edge); background: var(--pg); color: var(--pt); resize: vertical; min-height: 220px; }
+#pasteText:focus { outline: 2px solid var(--pen); border-color: transparent; }
+.fmt-label { font-weight: 600; align-self: center; }
+.fmt-select { font: inherit; font-size: .95rem; padding: 14px 16px; border-radius: 999px; border: 1px solid var(--ink); background: transparent; color: var(--ink); cursor: pointer; }
+.fmt-select option { color: #111; }
 .pb-role { font: inherit; font-size: .92rem; width: 190px; padding: 12px 16px; border-radius: 999px; border: 1px solid var(--edge); background: transparent; color: var(--ink); }
 .pb-role::placeholder { color: var(--mute); }
 .seg { display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--edge); }
@@ -90,6 +103,7 @@ main { max-width: 1280px; margin: 0 auto; }
   .ring { left: 50%; top: 150px; scale: .78; }
   .pillbar { flex-wrap: wrap; border-radius: 26px; justify-content: center; }
   .pb-drop, .pb-role { flex: 1 1 100%; max-width: none; justify-content: center; text-align: center; }
+  .pb-paste { flex: 1 1 100%; justify-content: center; }
   .pillbar .pill { flex: 1; }
   .hero-copy, .hero-small { width: auto; }
 }
