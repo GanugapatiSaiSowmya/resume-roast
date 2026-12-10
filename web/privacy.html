@@ -8,11 +8,11 @@
 
 <h2>What happens to your resume</h2>
 <ol>
-<li>Your PDF is sent to our server, where we extract its text. The PDF file itself is not saved.</li>
+<li>Your resume file (or the text you paste) is sent to our server, where we extract the text. The file itself is not saved.</li>
 <li>Before any AI sees it, we remove your <strong>name, email addresses, phone numbers and links</strong> and replace them with placeholders.</li>
-<li>The remaining text is sent to an AI provider to generate your roast (and, if you unlock it, your rewrite). We use <strong>Google's Gemini API</strong> first; if it is busy or at its limit, the text goes instead to a backup provider: <strong>Groq</strong>, <strong>GitHub Models</strong> (run by GitHub/Microsoft), <strong>Cloudflare Workers AI</strong> or <strong>Mistral AI</strong>. Each provider processes it under its own terms; on their free tiers, Google and Mistral may use submitted content to improve their models. That is why we remove contact details first. Please don't upload documents containing ID numbers, bank details or other sensitive information.</li>
+<li>The remaining text is sent to an AI provider to generate your roast (and, if you unlock it, your rewrite). We use <strong>Google's Gemini API</strong> first; if it is busy or at its limit, the text goes instead to a backup provider: <strong>Groq</strong>, <strong>Cloudflare Workers AI</strong>, <strong>NVIDIA</strong> or <strong>OpenRouter</strong> (which passes it to one of several free AI models). Each provider processes it under its own terms; on free tiers, some providers (including Google and some OpenRouter models) may use submitted content to improve their models. That is why we remove contact details first. Please don't upload documents containing ID numbers, bank details or other sensitive information.</li>
 <li>We don't store your resume on our servers. To let you unlock the rewrite later, your browser keeps an <strong>encrypted</strong> copy of the redacted text that only our server can read. It expires after 48 hours.</li>
-<li>Your contact details are put back only into the PDF that is sent to <em>you</em>. They never appear in the shareable roast.</li>
+<li>Your contact details are put back only into the downloads (PDF, Word, text or Markdown) made for <em>you</em>. They never appear in the shareable roast.</li>
 </ol>
 <h2>Payments</h2>
 <p>Payments are handled by Dodo Payments. We receive a payment ID, status and amount, not your card or bank details.</p>
