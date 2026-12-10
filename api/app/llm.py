@@ -5,8 +5,8 @@ a step is skipped when its key isn't set):
   1. Gemini             GEMINI_API_KEY      gemini-3.6-flash (structured JSON output)
   2. Groq               GROQ_API_KEY        openai/gpt-oss-120b, then openai/gpt-oss-20b
   3. Cloudflare AI      CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID  @cf/openai/gpt-oss-120b
-  4. NVIDIA (optional)  NVIDIA_API_KEY      openai/gpt-oss-120b (build.nvidia.com, ~40 requests/min)
-  5. OpenRouter (opt.)  OPENROUTER_API_KEY  openrouter/free (picks a free model; 50 requests/day)
+  4. NVIDIA (optional)  NVIDIA_API_KEY      nvidia/nemotron-3.5-super-vl-120b-a12b (build.nvidia.com, ~40 requests/min)
+  5. OpenRouter (opt.)  OPENROUTER_API_KEY  openrouter/free (picks a free JSON-capable model; 50 requests/day)
   (GitHub Models was retired in July 2026; Mistral's API now needs a paid plan.
    Both steps below stay in the code but do nothing unless their keys are set.)
 Steps 2-5 use OpenAI-compatible chat APIs: JSON mode where supported + schema in the prompt.
@@ -138,13 +138,13 @@ def _steps() -> list[dict]:
                       "url": f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/v1/chat/completions",
                       "key": env("CLOUDFLARE_API_TOKEN"), "json_mode": False, "max_key": "max_tokens"})
     if env("NVIDIA_API_KEY"):
-        steps.append({"provider": "nvidia", "model": env("NVIDIA_MODEL", "openai/gpt-oss-120b"),
+        steps.append({"provider": "nvidia", "model": env("NVIDIA_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
                       "url": "https://integrate.api.nvidia.com/v1/chat/completions",
                       "key": env("NVIDIA_API_KEY"), "json_mode": False, "max_key": "max_tokens"})
     if env("OPENROUTER_API_KEY"):
         steps.append({"provider": "openrouter", "model": env("OPENROUTER_MODEL", "openrouter/free"),
                       "url": "https://openrouter.ai/api/v1/chat/completions",
-                      "key": env("OPENROUTER_API_KEY"), "json_mode": False, "max_key": "max_tokens"})
+                      "key": env("OPENROUTER_API_KEY"), "json_mode": True, "max_key": "max_tokens"})
     if env("MISTRAL_API_KEY"):
         steps.append({"provider": "mistral", "model": env("MISTRAL_MODEL", "mistral-small-latest"),
                       "url": "https://api.mistral.ai/v1/chat/completions",
