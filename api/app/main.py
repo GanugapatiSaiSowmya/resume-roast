@@ -12,7 +12,6 @@ Environment variables:
 from __future__ import annotations
 
 import base64
-import io
 import os
 import time
 from collections import defaultdict
@@ -20,16 +19,18 @@ from collections import defaultdict
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from pypdf import PdfReader
-
 from . import llm, prompts
+from .docgen import render_docx
+from .extract import ExtractError, clean, extract_text
 from .payments import PaymentError, paywall_enabled, verify_payment
 from .pdfgen import render_pdf
 from .redact import redact, restore
 from .tokens import make_token, read_token, ref_for
 
-MAX_PDF = 5 * 1024 * 1024
+MAX_FILE = 5 * 1024 * 1024
 MAX_CHARS = 12000
+MAX_PASTE = 30000
+MIN_CHARS = 150
 ROASTS_PER_DAY = int(os.getenv("ROASTS_PER_DAY", "8"))
 UNLOCKS_PER_DAY = int(os.getenv("UNLOCKS_PER_DAY", "10"))
 ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
@@ -51,19 +52,19 @@ def _limit(request: Request, kind: str, per_day: int) -> None:
     _usage[key] += 1
 
 
-def _extract_text(data: bytes) -> str:
-    try:
-        reader = PdfReader(io.BytesIO(data))
-    except Exception:
-        raise HTTPException(415, "That doesn't look like a readable PDF.")
-    if reader.is_encrypted:
-        raise HTTPException(415, "This PDF is password-protected. Please upload an unlocked copy.")
-    if len(reader.pages) > 4:
-        raise HTTPException(413, "Please upload a resume of 4 pages or fewer.")
-    text = "\n".join((p.extract_text() or "") for p in reader.pages)
-    text = "\n".join(line.rstrip() for line in text.splitlines()).strip()
-    if len(text) < 200:
-        raise HTTPException(422, "We couldn't read text from this PDF (it may be a scanned image). Export your resume as a text PDF and try again.")
+def _resume_text(data: bytes | None, filename: str, pasted: str) -> str:
+    """Text from a pasted resume or an uploaded file of (almost) any type."""
+    if pasted.strip():
+        text = clean(pasted)
+    elif data:
+        try:
+            text = clean(extract_text(data, filename))
+        except ExtractError as e:
+            raise HTTPException(e.status, e.message)
+    else:
+        raise HTTPException(400, "Upload your resume or paste its text.")
+    if len(text) < MIN_CHARS:
+        raise HTTPException(422, "That's too short to be a resume. Paste the full text or upload the whole file.")
     return text[:MAX_CHARS]
 
 
@@ -87,20 +88,21 @@ async def selftest():
 
 @app.post("/api/roast")
 async def roast(request: Request,
-                resume: UploadFile = File(...),
+                resume: UploadFile | None = File(None),
+                text: str = Form(""),
                 tone: str = Form("medium"),
                 role: str = Form("")):
     if tone not in prompts.TONES:
         raise HTTPException(400, "Spice level must be mild, medium or spicy.")
     role = role.strip()[:80]
-    data = await resume.read(MAX_PDF + 1)
-    if len(data) > MAX_PDF:
-        raise HTTPException(413, "Please upload a PDF under 5 MB.")
-    if not data.startswith(b"%PDF"):
-        raise HTTPException(415, "Please upload your resume as a PDF.")
+    if len(text) > MAX_PASTE:
+        raise HTTPException(413, "That's a lot of text! Please paste just your resume (under 30,000 characters).")
+    data = await resume.read(MAX_FILE + 1) if resume is not None else None
+    if data and len(data) > MAX_FILE:
+        raise HTTPException(413, "Please upload a file under 5 MB.")
+    text = _resume_text(data, resume.filename if resume is not None else "", text)
     _limit(request, "roast", ROASTS_PER_DAY)
 
-    text = _extract_text(data)
     safe_text, pii = redact(text)
     system, user = prompts.roast_prompt(safe_text, tone, role)
     try:
@@ -146,4 +148,5 @@ async def unlock(request: Request, body: UnlockIn):
         raise HTTPException(502, "The rewrite failed. Please try again (your payment is safe).")
     resume = restore(resume, saved.get("p", {}))
     pdf, info = render_pdf(resume)
-    return {"resume": resume, "pdf_base64": base64.b64encode(pdf).decode(), "pdf_info": info}
+    return {"resume": resume, "pdf_base64": base64.b64encode(pdf).decode(), "pdf_info": info,
+            "docx_base64": base64.b64encode(render_docx(resume)).decode()}
