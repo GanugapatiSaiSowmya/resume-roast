@@ -10,6 +10,7 @@ const store = {
 };
 
 let file = null;
+let pasted = ""; // resume text pasted instead of a file
 let current = null; // last roast response
 let rewrite = null;
 
@@ -59,14 +60,44 @@ if (API) fetch(`${API}/health`).catch(() => {});
 const drop = $("drop");
 function setFile(f) {
   if (!f) return;
-  if (f.type !== "application/pdf" && !/\.pdf$/i.test(f.name)) return msg("formMsg", "Please choose a PDF file.");
-  if (f.size > 5 * 1024 * 1024) return msg("formMsg", "That PDF is over 5 MB.");
+  if (f.size > 5 * 1024 * 1024) return msg("formMsg", "That file is over 5 MB.");
+  if (f.size === 0) return msg("formMsg", "That file is empty.");
   file = f;
+  setPasted("");
   drop.classList.add("has-file");
   $("dropText").innerHTML = `<strong>${escapeHtml(f.name)}</strong> ✓ ready to roast`;
   $("roastBtn").disabled = false;
   msg("formMsg", "");
 }
+function setPasted(t) {
+  pasted = t;
+  $("pasteBtn").classList.toggle("has-text", !!t);
+  $("pasteBtn").querySelector("span").textContent = t ? "Text ✓" : "Paste text";
+  if (t) {
+    file = null;
+    $("file").value = "";
+    drop.classList.remove("has-file");
+    $("dropText").textContent = "Drop your resume";
+    $("roastBtn").disabled = false;
+    msg("formMsg", "");
+  } else if (!file) $("roastBtn").disabled = true;
+}
+
+// ---------- paste instead of upload ----------
+const dlg = $("pasteDlg");
+$("pasteBtn").addEventListener("click", () => {
+  $("pasteText").value = pasted;
+  msg("pasteMsg", "");
+  if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+  $("pasteText").focus();
+});
+$("pasteText").addEventListener("input", () => msg("pasteMsg", ""));
+$("pasteUse").addEventListener("click", () => {
+  const t = $("pasteText").value.trim();
+  if (t.length < 150) return msg("pasteMsg", "That looks too short. Paste your whole resume.");
+  setPasted(t);
+  dlg.close ? dlg.close() : dlg.removeAttribute("open");
+});
 $("file").addEventListener("change", (e) => setFile(e.target.files[0]));
 drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
 ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
@@ -76,11 +107,11 @@ drop.addEventListener("drop", (e) => setFile(e.dataTransfer.files[0]));
 // ---------- roast ----------
 $("roastForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!file) return msg("formMsg", "Choose your resume PDF first.");
+  if (!file && !pasted) return msg("formMsg", "Drop your resume file or paste its text first.");
   if (!API) return msg("formMsg", "The roaster isn't connected yet (apiBase is empty in config.js).");
   const tone = document.querySelector("input[name=tone]:checked").value;
   const fd = new FormData();
-  fd.append("resume", file);
+  if (pasted) fd.append("text", pasted); else fd.append("resume", file);
   fd.append("tone", tone);
   fd.append("role", $("role").value.trim());
   show("loading");
@@ -258,19 +289,47 @@ function renderRewrite({ resume, pdf_info }) {
   v.innerHTML = h;
   $("notes").innerHTML = (resume.notes || []).map((n) => `<li>${e(n)}</li>`).join("");
   $("pdfNote").textContent = pdf_info?.trimmed_bullets
-    ? `To keep it to one page we left out ${pdf_info.trimmed_bullets} lower-priority bullet(s); they're still in the text version below.`
+    ? `To keep the PDF to one page we left out ${pdf_info.trimmed_bullets} lower-priority bullet(s). The Word, text and Markdown downloads have everything.`
     : `One page, ${pdf_info?.font_size || 11}pt, ATS-friendly single column.`;
 }
 
-$("pdfBtn").addEventListener("click", () => {
-  if (!rewrite) return;
-  const bytes = Uint8Array.from(atob(rewrite.pdf_base64), (c) => c.charCodeAt(0));
-  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })), download: "resume-roasted-and-fixed.pdf" });
-  a.click();
+// ---------- downloads (PDF, Word, text, Markdown) ----------
+function resumeText(r, md) {
+  const L = [], h = (t) => (md ? `\n## ${t}\n` : `\n${t.toUpperCase()}\n${"-".repeat(t.length)}`);
+  const bul = (a) => (a || []).filter(Boolean).forEach((b) => L.push(`${md ? "-" : "•"} ${b}`));
+  const join = (...p) => p.filter(Boolean).join(" | ");
+  const b = (t) => (md ? `**${t}**` : t);
+  L.push(md ? `# ${r.name || "Your Name"}` : (r.name || "Your Name"));
+  if (r.headline) L.push(r.headline);
+  if (r.contact?.length) L.push(r.contact.filter(Boolean).join(" · "));
+  if (r.summary) { L.push(h("Summary")); L.push(r.summary); }
+  if (r.education?.length) { L.push(h("Education")); r.education.forEach((d) => { L.push(b(join(`${d.degree}, ${d.institution}`, d.dates))); if (d.details) L.push(d.details); }); }
+  if (r.experience?.length) { L.push(h("Experience")); r.experience.forEach((x) => { L.push(b(join(`${x.title} — ${x.org}${x.location ? `, ${x.location}` : ""}`, x.dates))); bul(x.bullets); L.push(""); }); }
+  if (r.projects?.length) { L.push(h("Projects")); r.projects.forEach((p) => { L.push(b(join(`${p.name}${p.tech ? ` (${p.tech})` : ""}`, p.dates))); bul(p.bullets); L.push(""); }); }
+  if (r.skills?.length) { L.push(h("Skills")); r.skills.forEach((s) => L.push(`${b(`${s.category}:`)} ${s.items}`)); }
+  if (r.achievements?.length) { L.push(h("Achievements")); bul(r.achievements); }
+  return L.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+}
+function b64Blob(b64, type) { return new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type }); }
+function save(blob, name) {
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
+  document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$("dlBtn").addEventListener("click", () => {
+  if (!rewrite) return;
+  const base = "resume-roasted-and-fixed", fmt = $("fmt").value, r = rewrite.resume;
+  if (fmt === "pdf") save(b64Blob(rewrite.pdf_base64, "application/pdf"), `${base}.pdf`);
+  else if (fmt === "docx") {
+    if (!rewrite.docx_base64) return alert("The Word version isn't ready on the server yet. Please try PDF or text.");
+    save(b64Blob(rewrite.docx_base64, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), `${base}.docx`);
+  } else if (fmt === "md") save(new Blob([resumeText(r, true)], { type: "text/markdown;charset=utf-8" }), `${base}.md`);
+  else save(new Blob([resumeText(r, false)], { type: "text/plain;charset=utf-8" }), `${base}.txt`);
+  store.set("fmt", fmt);
 });
+if (store.get("fmt")) $("fmt").value = store.get("fmt");
 $("copyBtn").addEventListener("click", async () => {
-  const text = $("resumeView").innerText;
+  const text = rewrite ? resumeText(rewrite.resume, false) : $("resumeView").innerText;
   try { await navigator.clipboard.writeText(text); $("copyBtn").textContent = "Copied!"; } catch { prompt("Copy this:", text); }
   setTimeout(() => ($("copyBtn").textContent = "Copy as text"), 1800);
 });
